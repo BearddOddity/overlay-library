@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DEFAULT_TEMPLATE_PARAMS, TEMPLATES, type BoundField, type TemplateParams } from "./types";
 import { useLiveSources } from "./useLiveSources";
-import { Button, Card, SectionHead } from "./design-system/components/core";
-import { Select } from "./design-system/components/forms";
+import { Button, Card, SectionHead } from "../../design-system/components/core";
+import { Select } from "../../design-system/components/forms";
 
 const FONT_PRESETS = ["", "Bebas Neue", "Anton", "Oswald", "Bungee", "Press Start 2P", "Poppins"];
 

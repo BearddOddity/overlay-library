@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { OverlayEntry } from "./types";
 
-const SERVER = "http://127.0.0.1:61850";
+const SERVER = "http://127.0.0.1:53735";
 
 export function useOverlays() {
   const [token, setToken] = useState("");

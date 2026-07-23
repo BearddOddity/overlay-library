@@ -1,43 +1,12 @@
-// Overlay Library — a central directory of browser-source overlays this
-// standalone app can serve, through its own minimal local server
-// (see local_server.rs) rather than StatusForge's widget/OAuth server (this
-// build has no StatusForge to piggyback on):
-//   - custom: user-added and Overlay-Maker-built files, copied into
-//     overlays/custom/ under the app's data directory and served by
-//     local_server.rs's custom_overlay_handler
+// Overlay Library — a central directory of every browser-source overlay
+// StreamerSuite can serve, all through StatusForge's existing widget/OAuth
+// server (127.0.0.1:53735) rather than a second server:
+//   - built-in: the widget HTML files already bundled under widgets/
+//   - alerts: the new live Alerts Hub overlay (see server.rs's alert
+//     broadcast + widgets/alerts-overlay.html)
+//   - custom: user-added files, copied into overlays/custom/ under the
+//     app's base directory and served by server.rs's custom_overlay_handler
 use serde::Serialize;
-use tauri::Manager;
-
-/// Returns the app's data directory — all overlay files live under here.
-fn app_base_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
-}
-
-/// Validates that `path` is canonicalized and lives under `base`.
-/// Prevents path traversal attacks.
-fn assert_path_in_base(path: &std::path::Path, base: &std::path::Path) -> Result<(), String> {
-    let canonical = std::fs::canonicalize(path).or_else(|_| {
-        // Path may not yet exist (e.g. writing new file). Canonicalize parent, then join filename.
-        let parent = path
-            .parent()
-            .ok_or_else(|| format!("Path has no parent: {:?}", path))?;
-        let file_name = path
-            .file_name()
-            .ok_or_else(|| format!("Path has no file name: {:?}", path))?;
-        let canonical_parent = std::fs::canonicalize(parent)
-            .map_err(|e| format!("Failed to canonicalize parent: {}", e))?;
-        Ok::<_, String>(canonical_parent.join(file_name))
-    })?;
-    if !canonical.starts_with(base) {
-        return Err(format!(
-            "Path traversal detected: {:?} is outside base {:?}",
-            canonical, base
-        ));
-    }
-    Ok(())
-}
 
 #[derive(Serialize)]
 pub struct OverlayEntry {
@@ -59,8 +28,8 @@ fn params_sidecar_path(dir: &std::path::Path, html_file: &str) -> std::path::Pat
     dir.join(format!("{stem}.overlay.json"))
 }
 
-fn custom_overlays_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = app_base_dir(app)?.join("overlays").join("custom");
+fn custom_overlays_dir() -> Result<std::path::PathBuf, String> {
+    let dir = crate::app_base_dir()?.join("overlays").join("custom");
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create overlays/custom: {e}"))?;
     Ok(dir)
 }
@@ -70,17 +39,24 @@ fn humanize(file: &str) -> String {
     stem.replace(['_', '-'], " ")
 }
 
-// This standalone build bundles no `widgets/` directory of built-in
-// overlays (that's StatusForge/StreamerSuite's own asset bundle) — only
-// custom, user-added overlays are listed here.
 #[tauri::command]
 pub(crate) fn overlay_list_builtin() -> Result<Vec<OverlayEntry>, String> {
-    Ok(Vec::new())
+    let dir = crate::app_base_dir()?.join("widgets");
+    let mut entries = Vec::new();
+    let read = std::fs::read_dir(&dir).map_err(|e| format!("couldn't read widgets: {e}"))?;
+    for entry in read.flatten() {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if file_name.ends_with(".html") {
+            entries.push(OverlayEntry { name: humanize(&file_name), file: file_name, editable: false });
+        }
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
 }
 
 #[tauri::command]
-pub(crate) fn overlay_list_custom(app: tauri::AppHandle) -> Result<Vec<OverlayEntry>, String> {
-    let dir = custom_overlays_dir(&app)?;
+pub(crate) fn overlay_list_custom() -> Result<Vec<OverlayEntry>, String> {
+    let dir = custom_overlays_dir()?;
     let mut entries = Vec::new();
     let read = std::fs::read_dir(&dir).map_err(|e| format!("couldn't read overlays/custom: {e}"))?;
     for entry in read.flatten() {
@@ -100,9 +76,9 @@ pub(crate) fn overlay_list_custom(app: tauri::AppHandle) -> Result<Vec<OverlayEn
 /// re-derives a clean destination name so a crafted source path can't smuggle
 /// path segments into the managed directory.
 #[tauri::command]
-pub(crate) fn overlay_add_custom(app: tauri::AppHandle, source_path: String) -> Result<String, String> {
+pub(crate) fn overlay_add_custom(source_path: String) -> Result<String, String> {
     let source = std::path::Path::new(&source_path);
-    let dir = custom_overlays_dir(&app)?;
+    let dir = custom_overlays_dir()?;
     let file_name = source
         .file_name()
         .ok_or("invalid file path")?
@@ -112,19 +88,19 @@ pub(crate) fn overlay_add_custom(app: tauri::AppHandle, source_path: String) -> 
         return Err("invalid file name".into());
     }
     let dest = dir.join(&file_name);
-    assert_path_in_base(&dest, &dir)?;
+    crate::assert_path_in_base(&dest, &dir)?;
     std::fs::copy(source, &dest).map_err(|e| format!("couldn't copy file: {e}"))?;
     Ok(file_name)
 }
 
 #[tauri::command]
-pub(crate) fn overlay_remove_custom(app: tauri::AppHandle, file: String) -> Result<(), String> {
+pub(crate) fn overlay_remove_custom(file: String) -> Result<(), String> {
     if file.contains('/') || file.contains('\\') || file.contains("..") {
         return Err("invalid file name".into());
     }
-    let dir = custom_overlays_dir(&app)?;
+    let dir = custom_overlays_dir()?;
     let path = dir.join(&file);
-    assert_path_in_base(&path, &dir)?;
+    crate::assert_path_in_base(&path, &dir)?;
     std::fs::remove_file(&path).map_err(|e| format!("couldn't remove file: {e}"))?;
     // Best-effort — a plain uploaded file (not Maker-built) never had one.
     let _ = std::fs::remove_file(params_sidecar_path(&dir, &file));
@@ -135,7 +111,7 @@ pub(crate) fn overlay_remove_custom(app: tauri::AppHandle, file: String) -> Resu
 /// `/alerts-ws` overlay browser source.
 #[tauri::command]
 pub(crate) fn alerts_broadcast_to_overlay(event: serde_json::Value) {
-    crate::local_server::push_alert_event(event);
+    crate::server::push_alert_event(event);
 }
 
 /// Published by Stream Stats/Stream Timer whenever they have a fresh value
@@ -144,7 +120,7 @@ pub(crate) fn alerts_broadcast_to_overlay(event: serde_json::Value) {
 /// `server.rs`'s `/overlay-data` + `/data-ws`.
 #[tauri::command]
 pub(crate) fn overlay_publish_data(key: String, value: serde_json::Value) {
-    crate::local_server::publish_overlay_data(key, value);
+    crate::server::publish_overlay_data(key, value);
 }
 
 /// Every live-data key any tool has published so far this session — lets
@@ -154,7 +130,7 @@ pub(crate) fn overlay_publish_data(key: String, value: serde_json::Value) {
 /// with a friendly label, whether or not they've published yet).
 #[tauri::command]
 pub(crate) fn overlay_list_data_keys() -> Vec<String> {
-    crate::local_server::overlay_data_keys()
+    crate::server::overlay_data_keys()
 }
 
 // --- Overlay Maker: template-based overlay generation ---
@@ -343,7 +319,7 @@ const DATA_BIND_SCRIPT: &str = r#"<script>
     // live preview, which renders via srcDoc and has no such URL) — skip
     // connecting rather than opening a WebSocket the server will reject.
     if (!token) return;
-    var ws = new WebSocket("ws://127.0.0.1:61850/data-ws?token=" + token);
+    var ws = new WebSocket("ws://127.0.0.1:53735/data-ws?token=" + token);
     ws.onmessage = function(ev) { try { apply(JSON.parse(ev.data)); } catch (e) {} };
     ws.onclose = function() { setTimeout(connect, 3000); };
     ws.onerror = function() { ws.close(); };
@@ -646,13 +622,13 @@ fn write_params_sidecar(dir: &std::path::Path, html_file: &str, params: &Templat
 /// unique) name — never reuses or touches an existing file, so this can't
 /// collide with or overwrite another overlay no matter what title is typed.
 #[tauri::command]
-pub(crate) fn overlay_create_from_template(app: tauri::AppHandle, params: TemplateParams) -> Result<String, String> {
+pub(crate) fn overlay_create_from_template(params: TemplateParams) -> Result<String, String> {
     let html = render_template(&params)?;
-    let dir = custom_overlays_dir(&app)?;
+    let dir = custom_overlays_dir()?;
     let slug = slugify(&params.title.text, &params.template);
     let file_name = unique_file_name(&dir, &slug);
     let dest = dir.join(&file_name);
-    assert_path_in_base(&dest, &dir)?;
+    crate::assert_path_in_base(&dest, &dir)?;
     std::fs::write(&dest, html).map_err(|e| format!("couldn't write overlay: {e}"))?;
     write_params_sidecar(&dir, &file_name, &params)?;
     Ok(file_name)
@@ -662,13 +638,13 @@ pub(crate) fn overlay_create_from_template(app: tauri::AppHandle, params: Templa
 /// `Ok(None)` for a plain uploaded file (no sidecar) rather than an error —
 /// that's just "not editable", not a failure.
 #[tauri::command]
-pub(crate) fn overlay_get_template_params(app: tauri::AppHandle, file: String) -> Result<Option<TemplateParams>, String> {
+pub(crate) fn overlay_get_template_params(file: String) -> Result<Option<TemplateParams>, String> {
     if file.contains('/') || file.contains('\\') || file.contains("..") {
         return Err("invalid file name".into());
     }
-    let dir = custom_overlays_dir(&app)?;
+    let dir = custom_overlays_dir()?;
     let sidecar = params_sidecar_path(&dir, &file);
-    assert_path_in_base(&dir.join(&file), &dir)?;
+    crate::assert_path_in_base(&dir.join(&file), &dir)?;
     if !sidecar.exists() {
         return Ok(None);
     }
@@ -685,13 +661,13 @@ pub(crate) fn overlay_get_template_params(app: tauri::AppHandle, file: String) -
 /// overwriting the original, the frontend calls `overlay_create_from_template`
 /// with a loaded overlay's settings rather than this command.
 #[tauri::command]
-pub(crate) fn overlay_update_template(app: tauri::AppHandle, file: String, params: TemplateParams) -> Result<(), String> {
+pub(crate) fn overlay_update_template(file: String, params: TemplateParams) -> Result<(), String> {
     if file.contains('/') || file.contains('\\') || file.contains("..") {
         return Err("invalid file name".into());
     }
-    let dir = custom_overlays_dir(&app)?;
+    let dir = custom_overlays_dir()?;
     let dest = dir.join(&file);
-    assert_path_in_base(&dest, &dir)?;
+    crate::assert_path_in_base(&dest, &dir)?;
     if !dest.exists() {
         return Err("overlay not found".into());
     }

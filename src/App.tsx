@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useOverlays } from "./useOverlays";
 import OverlayMaker from "./OverlayMaker";
 import type { TemplateParams } from "./types";
-import "./design-system/styles.css";
-import { Button, Card, SectionHead, Badge } from "./design-system/components/core";
+import "../../design-system/styles.css";
+import { Button, Card, SectionHead, Badge } from "../../design-system/components/core";
 
 function OverlayPreview({ url }: { url: string }) {
   return (
