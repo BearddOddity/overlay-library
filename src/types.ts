@@ -1,11 +1,21 @@
 export interface OverlayEntry {
   file: string;
   name: string;
-  /** True when this overlay was built with the Maker (has saved settings to reload for edit/duplicate). */
+  /** True when this overlay was built with a Maker (has saved settings to reload for edit/duplicate). */
   editable: boolean;
+  /** Which Maker built it, so the frontend opens the matching editor. Absent for a plain upload. */
+  kind?: "template" | "canvas";
 }
 
-export type OverlayTemplateId = "lower-third" | "corner-badge" | "ticker" | "text-box" | "goal-bar" | "cam-frame";
+export type OverlayTemplateId =
+  | "lower-third"
+  | "corner-badge"
+  | "ticker"
+  | "text-box"
+  | "goal-bar"
+  | "cam-frame"
+  | "alert-banner"
+  | "countdown";
 
 export interface TemplateDef {
   id: OverlayTemplateId;
@@ -15,6 +25,7 @@ export interface TemplateDef {
   positions: { value: string; label: string }[];
   hasSpeed?: boolean;
   hasGoal?: boolean;
+  hasCountdownTarget?: boolean;
 }
 
 export const TEMPLATES: TemplateDef[] = [
@@ -88,6 +99,32 @@ export const TEMPLATES: TemplateDef[] = [
       { value: "bottom-right", label: "Bottom Right" },
     ],
   },
+  {
+    id: "alert-banner",
+    label: "Alert Banner",
+    icon: "🔔",
+    description: "Flashier corner alert — pulsing border, e.g. for a bound follow/sub/tip event",
+    positions: [
+      { value: "top-left", label: "Top Left" },
+      { value: "top-right", label: "Top Right" },
+      { value: "bottom-left", label: "Bottom Left" },
+      { value: "bottom-right", label: "Bottom Right" },
+    ],
+  },
+  {
+    id: "countdown",
+    label: "Countdown Timer",
+    icon: "⏳",
+    description: "Ticks down to a set date/time — start delays, sub goals with a deadline, etc.",
+    positions: [
+      { value: "center", label: "Center" },
+      { value: "top-left", label: "Top Left" },
+      { value: "top-right", label: "Top Right" },
+      { value: "bottom-left", label: "Bottom Left" },
+      { value: "bottom-right", label: "Bottom Right" },
+    ],
+    hasCountdownTarget: true,
+  },
 ];
 
 /**
@@ -113,6 +150,7 @@ export const KNOWN_LIVE_SOURCES: { value: string; label: string }[] = [
   { value: "stream_title", label: "Stream Title (Stream Manager)" },
   { value: "stream_category", label: "Stream Category (Stream Manager)" },
   { value: "latest_alert", label: "Latest Alert (Alerts Hub)" },
+  { value: "cohost_reply", label: "AI Co-Host's Last Reply (AI Co-Host)" },
 ];
 
 /** Turns an unrecognized published key like "chat_count" into "Chat Count" for display. */
@@ -140,9 +178,12 @@ export interface TemplateParams {
   fontFamily: string;
   borderRadius: "sharp" | "soft" | "rounded";
   animationsEnabled: boolean;
+  animationStyle: "pop" | "slide" | "fade";
   goal: number | null;
   textShadow: boolean;
   textStroke: boolean;
+  /** Countdown template only — ISO datetime string the client ticks down to. */
+  countdownTarget: string;
 }
 
 export const DEFAULT_TEMPLATE_PARAMS: TemplateParams = {
@@ -158,7 +199,39 @@ export const DEFAULT_TEMPLATE_PARAMS: TemplateParams = {
   fontFamily: "",
   borderRadius: "rounded",
   animationsEnabled: true,
+  animationStyle: "pop",
   goal: 1000,
   textShadow: false,
   textStroke: false,
+  countdownTarget: "",
 };
+
+/** One placed widget inside a Canvas overlay — the exact same per-widget
+ * fields as a standalone overlay (`params`), plus where it sits and how big
+ * it is inside the canvas (percent of the canvas, not pixels, so it holds
+ * up across any OBS Browser Source resolution) and its stacking order. */
+export interface CanvasElementT {
+  id: string;
+  xPct: number;
+  yPct: number;
+  widthPct: number;
+  heightPct: number;
+  zIndex: number;
+  params: TemplateParams;
+}
+
+export function newCanvasElement(template: OverlayTemplateId, index: number): CanvasElementT {
+  // Staggers new elements diagonally so they don't land exactly on top of
+  // each other — purely a convenience for the first drag/nudge, not a
+  // meaningful default.
+  const offset = (index % 4) * 8;
+  return {
+    id: `el-${Date.now()}-${index}`,
+    xPct: 8 + offset,
+    yPct: 8 + offset,
+    widthPct: 32,
+    heightPct: 22,
+    zIndex: index,
+    params: { ...DEFAULT_TEMPLATE_PARAMS, template },
+  };
+}
