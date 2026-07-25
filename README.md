@@ -1,10 +1,16 @@
 # Overlay Library
 
-Build and manage browser-source overlays for OBS/Meld
+Browse and copy the URL for every browser-source overlay for OBS/Meld —
+built-in widgets and your own custom overlays.
 
 Standalone Tauri v2 + React app — also vendored into
 [StreamerSuite](https://github.com/BearddOddity/StreamerSuite) as one of its
 launcher tools (see StreamerSuite's `VENDORING.md`).
+
+Building/editing overlays lives in a separate sibling app,
+[Overlay Editor](https://github.com/BearddOddity/overlay-editor) — this repo
+split off the Maker/Canvas screens there once they grew well past "a couple
+of buttons in a list screen."
 
 ## Branches
 
